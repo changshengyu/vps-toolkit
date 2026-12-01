@@ -19,8 +19,15 @@ bash vps.sh 3x-ui install
 | 命令 | 作用 |
 |---|---|
 | `bash vps.sh deploy --config-only` | 出站、路由规则和 geodata 自动更新统一到当前版本，不动入站 |
+| `bash vps.sh ss2022-repair` | 只更新所选 SS2022 AES 出站的客户端密钥 |
 | `bash vps.sh routing` | 只把路由域策略改为 `IPIfNonMatch` |
 | `bash vps.sh geodata [cron\|off]` | 只开启 / 关闭 geodata 自动更新 |
+
+## 修复 SS2022 出站认证
+
+先在落地机的 SS2022 AES 入站添加并启用客户端。然后在每台经由该落地机出站的线路机上，以 root 打开工具箱，选择「3x-ui 面板 → 修复 SS2022 出站认证」，也可以运行 `bash vps.sh ss2022-repair`。有多个可修复的出站时，按 tag 和地址选择目标，再输入对应客户端密码。客户端密码输入时隐藏，回车取消。
+
+修复适用于 systemd 管理、使用 SQLite 的原生 3X-UI 安装。脚本验证新配置，先备份原模板，再只更新面板数据库中所选出站的密码字段。重新加载 Xray 后，脚本会核对数据库和运行配置。如应用失败，会尝试恢复原模板并重新加载。备份默认位于 `/root/.vps-toolkit/backup/`，只有 root 可读。重新加载可能造成短暂断连。
 
 脚本使用名为 `vps-toolkit` 的专用 API Token，每次运行会轮换它，不影响你在面板中创建的其他 Token。
 

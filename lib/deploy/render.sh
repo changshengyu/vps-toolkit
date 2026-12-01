@@ -44,12 +44,16 @@ render_inbound() {
 }
 
 render_routing() {
-    jq -n \
+    local pass="$SS_ISP_PASS"
+    if [ "$ENABLE_AI_ROUTE" = y ] && [ -n "${SS_ISP_CLIENT_PASS:-}" ]; then
+        pass="${pass%%:*}:$SS_ISP_CLIENT_PASS"
+    fi
+    printf '%s' "$pass" | jq -n \
         --arg ai "$ENABLE_AI_ROUTE" \
         --arg ss_addr "$SS_ISP_ADDR" \
         --arg ss_port "${SS_ISP_PORT:-0}" \
         --arg ss_method "$SS_ISP_METHOD" \
-        --arg ss_pass "$SS_ISP_PASS" \
+        --rawfile ss_pass /dev/stdin \
         --arg geodata_cron "$GEODATA_CRON" \
         -f "$TEMPLATE_DIR/xray-routing.jq"
 }

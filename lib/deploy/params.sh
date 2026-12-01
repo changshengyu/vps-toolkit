@@ -4,7 +4,7 @@
 
 # 格式：变量名|命令行参数|说明|默认值|类型
 # 默认值以 @ 开头表示自动生成。
-# 类型：req 必填 / secret 必填且隐藏输入 / opt 可选 / ai、ai_secret 仅在启用 AI 分流时必填
+# 类型：req 必填 / opt 可选 / secret 隐藏输入 / ai 前缀仅在启用 AI 分流时使用
 PARAM_SPECS=(
     "REALITY_DOMAIN|reality-domain|Reality 的 SNI 域名||req"
     "REALITY_TARGET|reality-target|Reality target（域名:端口）|@reality_target|opt"
@@ -18,7 +18,8 @@ PARAM_SPECS=(
     "SS_ISP_ADDR|ss-addr|六六云 SS 地址||ai"
     "SS_ISP_PORT|ss-port|六六云 SS 端口||ai"
     "SS_ISP_METHOD|ss-method|六六云 SS 加密方式|2022-blake3-aes-256-gcm|ai_opt"
-    "SS_ISP_PASS|ss-pass|六六云 SS 密码||ai_secret"
+    "SS_ISP_PASS|ss-pass|六六云 SS 服务端密码||ai_secret"
+    "SS_ISP_CLIENT_PASS|ss-client-pass|六六云 SS2022 客户端密码（可留空）||ai_opt_secret"
     "PANEL_PORT|panel-port|面板端口|@rand_port|opt"
     "PANEL_USER|panel-user|面板用户名|@rand_str10|opt"
     "PANEL_PASS|panel-pass|面板密码|@rand_str16|opt"
@@ -36,10 +37,10 @@ PARAM_SPECS=(
 )
 
 # --config-only 模式只用到这些参数（出站、路由和 geodata）
-CONFIG_ONLY_PARAMS=" ENABLE_AI_ROUTE SS_ISP_ADDR SS_ISP_PORT SS_ISP_PASS SS_ISP_METHOD GEODATA_CRON SUB_PORT "
+CONFIG_ONLY_PARAMS=" ENABLE_AI_ROUTE SS_ISP_ADDR SS_ISP_PORT SS_ISP_PASS SS_ISP_CLIENT_PASS SS_ISP_METHOD GEODATA_CRON SUB_PORT "
 
-# 摘要中只显示开头几位的参数
-SECRET_PARAMS=" CF_TOKEN SS_ISP_PASS PANEL_PASS "
+# 额外需要隐藏输入的可选参数
+SECRET_PARAMS=" PANEL_PASS "
 
 declare -A PARAM_CLI=()    # 命令行传入
 declare -A PARAM_ENV=()    # 运行前已存在的环境变量
@@ -151,9 +152,11 @@ resolve_default() {
 }
 
 mask_value() {
-    local v="$1"
+    local v="$1" var="${2:-}"
     if [ -z "$v" ]; then
         printf '（空）'
+    elif [[ "$var" == SS_ISP_PASS || "$var" == SS_ISP_CLIENT_PASS ]]; then
+        printf '（已设置）'
     elif [ "${#v}" -le 8 ]; then
         printf '***（%s 位）' "${#v}"
     else
@@ -161,33 +164,53 @@ mask_value() {
     fi
 }
 
-# SS2022 的密码是 base64 编码的固定长度密钥；多用户格式为 "服务端密钥:用户密钥"
-# 输出错误说明，正确时无输出
-check_ss_password() {
-    local pass="$1" method="$2" want part bytes
-    case "$method" in
-        2022-blake3-aes-128-gcm) want=16 ;;
-        2022-blake3-aes-256-gcm | 2022-blake3-chacha20-poly1305) want=32 ;;
-        *) return 0 ;;
+ss2022_supports_client_key() {
+    case "$1" in
+        2022-blake3-aes-128-gcm | 2022-blake3-aes-256-gcm) return 0 ;;
+        *) return 1 ;;
     esac
-    [ -n "$pass" ] || return 0
-    local IFS=':'
-    for part in $pass; do
-        if ! [[ "$part" =~ ^[A-Za-z0-9+/]+={0,2}$ ]] ||
-            ! bytes="$(printf '%s' "$part" | base64 -d 2>/dev/null | wc -c)" ||
-            [ "$bytes" -ne "$want" ]; then
-            printf '%s 的密码应为 base64 编码的 %s 字节密钥（%s 个字符，以 = 结尾），当前输入 %s 个字符，可能复制不完整' \
-                "$method" "$want" "$(((want + 2) / 3 * 4))" "${#part}"
-            return 0
-        fi
-    done
 }
 
-# 单个参数的即时校验，输出错误说明
+valid_ss2022_key() {
+    local key="$1" size="$2" bytes
+    [[ "$key" =~ ^[A-Za-z0-9+/]+={1,2}$ ]] &&
+        [ "${#key}" -eq "$(((size + 2) / 3 * 4))" ] &&
+        bytes="$(printf '%s' "$key" | base64 -d 2>/dev/null | wc -c)" &&
+        [ "$bytes" -eq "$size" ]
+}
+
+# 兼容已有的单密钥和预先拼好的双密钥；客户端参数只接受一段。
 check_param() {
-    case "$1" in
-        SS_ISP_PASS) check_ss_password "$2" "${SS_ISP_METHOD:-}" ;;
+    local var="$1" value="$2" method="${SS_ISP_METHOD:-}" size
+    case "$var" in SS_ISP_PASS | SS_ISP_CLIENT_PASS) ;; *) return 0 ;; esac
+    [ -n "$value" ] || return 0
+    if { [ "$var" = SS_ISP_CLIENT_PASS ] ||
+        [[ "$method" == 2022-* && "$value" == *:* ]]; } &&
+        ! ss2022_supports_client_key "$method"; then
+        printf '双密钥仅适用于 SS2022 AES-128-GCM 或 AES-256-GCM。'
+        return 0
+    fi
+    case "$method" in
+        2022-blake3-aes-128-gcm) size=16 ;;
+        2022-blake3-aes-256-gcm | 2022-blake3-chacha20-poly1305) size=32 ;;
+        *) return 0 ;;
     esac
+    if [ "$var" = SS_ISP_PASS ] && [[ "$value" == *:* ]]; then
+        if valid_ss2022_key "${value%%:*}" "$size" && valid_ss2022_key "${value#*:}" "$size"; then return 0; fi
+    elif valid_ss2022_key "$value" "$size"; then
+        return 0
+    fi
+    printf '每段 SS2022 密钥须为 %s 字节的标准 Base64（含末尾的 =）。' "$size"
+}
+
+validate_ss_passwords() {
+    [ "$ENABLE_AI_ROUTE" = y ] || return 0
+    local -n ss_errors="$1"
+    local var problem
+    for var in SS_ISP_PASS SS_ISP_CLIENT_PASS; do
+        problem="$(check_param "$var" "${!var}")"
+        [ -z "$problem" ] || ss_errors+=("$var：$problem")
+    done
 }
 
 is_required() {
@@ -199,7 +222,7 @@ is_required() {
 }
 
 is_secret_kind() {
-    case "$1" in secret | ai_secret) return 0 ;; esac
+    case "$1" in secret | ai_secret | ai_opt_secret) return 0 ;; esac
     case "$SECRET_PARAMS" in *" $2 "*) return 0 ;; esac
     return 1
 }
@@ -209,7 +232,7 @@ prompt_value() {
     local var="$1" desc="$2" def="$3" hidden="$4" answer="" shown
 
     if [ -n "$def" ]; then
-        if [ "$hidden" = "1" ]; then shown="$(mask_value "$def")"; else shown="$def"; fi
+        if [ "$hidden" = "1" ]; then shown="$(mask_value "$def" "$var")"; else shown="$def"; fi
         desc="$desc [$shown]"
     fi
 
@@ -224,7 +247,7 @@ prompt_value() {
 
 # 逐项确定参数值
 collect_params() {
-    local spec var flag desc def kind value source hidden missing=()
+    local spec var flag desc def kind value source hidden prompt_optional missing=()
 
     for spec in "${PARAM_SPECS[@]}"; do
         var="$(spec_field "$spec" 1)"
@@ -256,9 +279,15 @@ collect_params() {
         hidden=0
         is_secret_kind "$kind" "$var" && hidden=1
 
+        prompt_optional=0
+        if [ "$var" = SS_ISP_CLIENT_PASS ] && [ "${EDIT_PARAMS:-0}" != 1 ] &&
+            ss2022_supports_client_key "${SS_ISP_METHOD:-}"; then
+            prompt_optional=1
+        fi
         if [ -z "$source" ] || [ "$ASK_ALL" = "1" ]; then
             [ -z "$value" ] && value="$(resolve_default "$def")"
-            if [ "$INTERACTIVE" = "1" ] && ! panel_parameter_locked "$var" && { [ "$ASK_ALL" = "1" ] || { is_required "$kind" && [ -z "$value" ]; }; }; then
+            if [ "$INTERACTIVE" = "1" ] && ! panel_parameter_locked "$var" &&
+                { [ "$ASK_ALL" = "1" ] || [ "$prompt_optional" = 1 ] || { is_required "$kind" && [ -z "$value" ]; }; }; then
                 local tries=0 problem
                 while :; do
                     local previous="$value"
@@ -309,9 +338,7 @@ is_cron() {
 # --config-only 模式的校验
 validate_config_params() {
     local errors=()
-    local ss_problem=""
-    [ "${ENABLE_AI_ROUTE:-y}" = "y" ] && ss_problem="$(check_param SS_ISP_PASS "$SS_ISP_PASS")"
-    [ -z "$ss_problem" ] || errors+=("SS_ISP_PASS：$ss_problem")
+    validate_ss_passwords errors
     case "$ENABLE_AI_ROUTE" in y | n) ;; *) errors+=("ENABLE_AI_ROUTE 只能是 y 或 n：$ENABLE_AI_ROUTE") ;; esac
     is_port "$SUB_PORT" || errors+=("SUB_PORT 不是有效端口：$SUB_PORT")
     if [ "$ENABLE_AI_ROUTE" = "y" ]; then
@@ -330,9 +357,7 @@ validate_config_params() {
 
 validate_params() {
     local errors=() p start end
-    local ss_problem=""
-    [ "${ENABLE_AI_ROUTE:-y}" = "y" ] && ss_problem="$(check_param SS_ISP_PASS "$SS_ISP_PASS")"
-    [ -z "$ss_problem" ] || errors+=("SS_ISP_PASS：$ss_problem")
+    validate_ss_passwords errors
 
     for p in REALITY_DOMAIN HY2_DOMAIN CDN_DOMAIN; do
         is_domain "${!p}" || errors+=("$p 不是有效域名：${!p}")
@@ -423,7 +448,7 @@ print_summary() {
         src="${PARAM_SOURCE[$var]:-}"
         [ "$src" = "未使用" ] && continue
         value="${!var}"
-        is_secret_kind "$kind" "$var" && value="$(mask_value "$value")"
+        is_secret_kind "$kind" "$var" && value="$(mask_value "$value" "$var")"
         printf '  %-16s %-28s （%s）\n' "$var" "${value:-（空）}" "$src"
     done
     info "=================================================="

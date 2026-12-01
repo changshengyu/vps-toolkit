@@ -41,9 +41,10 @@ edit_params() {
             parameter_used "$var" "$kind" || continue
             rows+=("$spec")
             value="${!var}"
-            is_secret_kind "$kind" "$var" && value="$(mask_value "$value")"
+            is_secret_kind "$kind" "$var" && value="$(mask_value "$value" "$var")"
             desc=""
             panel_parameter_locked "$var" && desc=" [只读]"
+            if [ "$var" = SS_ISP_CLIENT_PASS ]; then desc=" [SS2022 客户端密码，可留空]"; fi
             printf '  %2d. %-16s %s%s\n' "${#rows[@]}" "$var" "${value:-（空）}" "$desc"
         done
         read -r -p "选择参数 [0 完成 / q 取消]: " choice || return 1

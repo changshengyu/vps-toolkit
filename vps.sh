@@ -51,6 +51,7 @@ show_help() {
   3x-ui install|status       安装 3x-ui 或查看状态
   routing [策略]             修改 3x-ui 路由域策略（默认 IPIfNonMatch）
   geodata [cron|off]         开启 / 关闭 3x-ui 的 geodata 自动更新
+  ss2022-repair              输入客户端密码，修复 3x-ui 的 SS2022 出站
   result                     查看上次部署结果
   ipv6 status|enable|disable 查看 / 开启 / 关闭系统 IPv6
   monitor [操作]             旧监控兼容命令（uninstall 卸载旧服务）
@@ -330,14 +331,16 @@ xui_menu() {
             "安装 3x-ui" \
             "查看 3x-ui 状态" \
             "路由域策略改为 IPIfNonMatch" \
-            "geodata 自动更新 >"
+            "geodata 自动更新 >" \
+            "修复 SS2022 出站认证"
         menu_navigation
-        read_choice 4
+        read_choice 5
         case "$CHOICE" in
             1) run bash "$ROOT_DIR/scripts/3x-ui.sh" install ;;
             2) run bash "$ROOT_DIR/scripts/3x-ui.sh" status ;;
             3) run bash "$ROOT_DIR/scripts/xui-routing.sh" IPIfNonMatch ;;
             4) geodata_menu; continue ;;
+            5) run bash "$ROOT_DIR/scripts/xui-ss-repair.sh" ;;
             0) return 0 ;;
             *) warn "无效选项：$CHOICE"; continue ;;
         esac
@@ -609,6 +612,7 @@ case "${1:-menu}" in
     3x-ui) bash "$ROOT_DIR/scripts/3x-ui.sh" "${2:-status}" ;;
     routing) bash "$ROOT_DIR/scripts/xui-routing.sh" "${2:-IPIfNonMatch}" ;;
     geodata) bash "$ROOT_DIR/scripts/xui-geodata.sh" "${2:-0 20 * * *}" ;;
+    ss2022-repair) shift; bash "$ROOT_DIR/scripts/xui-ss-repair.sh" "$@" ;;
     result) show_result ;;
     ipv6) bash "$ROOT_DIR/scripts/ipv6.sh" "${2:-status}" ;;
     monitor)
