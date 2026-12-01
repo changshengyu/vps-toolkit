@@ -132,9 +132,11 @@ init_api() { :; }; wait_panel_ready() { :; }; backup_xray_template() { printf ba
 update_xray_template() { :; }; restart_xray() { :; }; configure_subscription() { :; }
 main --config-only --edit
 '''
-        self.shell(code, 'SS_ISP_PORT\n9443\n0\ny\n')
+        client = base64.b64encode(b'c' * 32).decode()
+        self.shell(code, f'SS_ISP_PORT\n9443\nSS_ISP_CLIENT_PASS\n{client}\n0\ny\n')
         saved = dict(line.split('=', 1) for line in self.state.read_text().splitlines() if line and not line.startswith('#'))
         self.assertEqual(saved['SS_ISP_PORT'], '9443')
+        self.assertEqual(saved['SS_ISP_CLIENT_PASS'], client)
         for key in ('CLIENT_UUID', 'REALITY_TCP_PRIV', 'PANEL_PASS', 'CF_TOKEN'):
             self.assertEqual(saved[key], self.values[key])
         self.assertEqual(self.state.stat().st_mode & 0o777, 0o600)
@@ -163,6 +165,42 @@ main --config-only --edit
         self.assertIn('new-cdn.example.test', result.stdout)
         self.assertFalse((self.home / 'applied').exists())
         self.assertEqual(self.state.read_bytes(), self.original)
+
+    def test_ss2022_client_key_is_optional_and_replaces_an_already_combined_value(self):
+        server = self.values['SS_ISP_PASS']
+        old = base64.b64encode(b'o' * 32).decode()
+        client = base64.b64encode(b'c' * 32).decode()
+        preview = self.root / 'preview/payload/xray-routing.json'
+        for flags, stdin, expected in (
+            ('', '\n', server),
+            (f' --ss-pass {server}:{old}', '\n', f'{server}:{old}'),
+            ('', client + '\n', f'{server}:{client}'),
+            (f' --ss-pass {server}:{old} --ss-client-pass {client}', '', f'{server}:{client}'),
+            (' --edit', f'SS_ISP_CLIENT_PASS\n{client}\n0\n', f'{server}:{client}'),
+        ):
+            with self.subTest(mode=flags.split()[0:1]):
+                result = self.shell('main --dry-run --out "$OUT_DIR_TEST"' + flags, stdin)
+                config = json.loads(preview.read_text())
+                self.assertEqual(config['outbounds'][2]['settings']['servers'][0]['password'], expected)
+                for secret in (server, old, client):
+                    self.assertNotIn(secret[:8], result.stdout + result.stderr)
+
+    def test_ss2022_rejects_bad_segments_and_unsupported_client_ciphers(self):
+        server = self.values['SS_ISP_PASS']
+        client = base64.b64encode(b'c' * 32).decode()
+        for flags in (
+            f'--ss-pass {server}:',
+            f'--ss-pass {server}:{client}:{client}',
+            f'--ss-client-pass {server}:{client}',
+            '--ss-client-pass aW52YWxpZA==',
+            f'--ss-method 2022-blake3-chacha20-poly1305 --ss-client-pass {client}',
+            f'--ss-method aes-256-gcm --ss-client-pass {client}',
+        ):
+            result = self.shell('INTERACTIVE=0; main --dry-run --out "$OUT_DIR_TEST" ' + flags, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('参数校验未通过', result.stderr)
+            self.assertNotIn(server, result.stderr)
+            self.assertNotIn(client, result.stderr)
 
     def test_real_terminal_does_not_echo_replacement_token(self):
         master, slave = pty.openpty()

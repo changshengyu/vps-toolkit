@@ -273,13 +273,13 @@ save_xray_template() {
 }
 
 update_xray_template() {
-    local current patch merged
+    local current merged
     current="$(get_xray_template)"
-    patch="$(cat "$PREVIEW_DIR/payload/xray-routing.json")"
 
     # 出站、路由规则和 geodata 自动更新整体替换，其余字段（log、api、policy 等）保持不变
-    merged="$(jq -c --argjson p "$patch" '
-        .outbounds = $p.outbounds
+    merged="$(jq -c --slurpfile payload "$PREVIEW_DIR/payload/xray-routing.json" '
+        $payload[0] as $p
+        | .outbounds = $p.outbounds
         | .routing = ((.routing // {}) + {domainStrategy: $p.routing.domainStrategy, rules: $p.routing.rules})
         | if $p.geodata then .geodata = $p.geodata else del(.geodata) end
     ' <<<"$current")"

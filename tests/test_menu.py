@@ -34,7 +34,7 @@ with open(sys.argv[1], "a") as stream:
 CODE
 exit "${MENU_ACTION_EXIT:-0}"
 '''
-        for name in ("deploy.sh", "monitor.sh", "3x-ui.sh", "xui-routing.sh", "xui-geodata.sh",
+        for name in ("deploy.sh", "monitor.sh", "3x-ui.sh", "xui-routing.sh", "xui-geodata.sh", "xui-ss-repair.sh",
                      "hy2-port-hopping.sh", "ipv6.sh", "vps-tools.sh", "sni-site.sh", "komari.sh", "1panel.sh"):
             (self.repo / "scripts" / name).write_text(stub)
         denied = self.path / "bin"
@@ -86,6 +86,7 @@ exit "${MENU_ACTION_EXIT:-0}"
             ("2\n3\n", "xui-routing.sh", ["IPIfNonMatch"]), ("2\n4\n1\n", "xui-geodata.sh", []),
             ("2\n4\n2\n0 3 * * 1\n", "xui-geodata.sh", ["0 3 * * 1"]),
             ("2\n4\n3\n", "xui-geodata.sh", ["off"]),
+            ("2\n5\n", "xui-ss-repair.sh", []),
             ("3\n1\n8443\n10000:20000\neth0\n", "hy2-port-hopping.sh", ["install"]),
             ("3\n2\n", "hy2-port-hopping.sh", ["status"]), ("3\n3\ny\n", "hy2-port-hopping.sh", ["uninstall"]),
             ("4\n1\n", "ipv6.sh", ["status"]), ("4\n2\n", "ipv6.sh", ["enable"]),
@@ -98,6 +99,10 @@ exit "${MENU_ACTION_EXIT:-0}"
                 self.assertEqual([(r["script"], r["args"]) for r in self.records()], [(script, args)])
                 if script == "hy2-port-hopping.sh" and args == ["install"]:
                     self.assertEqual((self.records()[0]["port"], self.records()[0]["range"]), ("8443", "10000:20000"))
+
+    def test_ss2022_repair_cli_dispatch(self):
+        self.run_menu("", "ss2022-repair", "--help")
+        self.assertEqual([(r["script"], r["args"]) for r in self.records()], [("xui-ss-repair.sh", ["--help"])])
 
     def test_1panel_menu_and_cli_dispatch(self):
         routes = {(1,): ['install'], (2,): ['status'], (3,): ['access'], (4,): ['restart'], (5,): ['uninstall'], (6,): ['docker-proxy']}

@@ -8,6 +8,7 @@
 |---|---|---|
 | 一键部署节点 | `deploy` | 安装 3x-ui，生成 4 个入站和分流规则，详见[文档](docs/deploy.md) |
 | 旧机器更新配置 | `deploy --config-only` | 把已有 3x-ui 的出站、路由和 geodata 统一到当前版本，不动入站 |
+| 修复 SS2022 出站 | `ss2022-repair` | 在线路机复用原服务端密钥，只输入落地机客户端密码 |
 | 路由域策略 | `routing` | 只把已有 3x-ui 的路由域策略改为 `IPIfNonMatch` |
 | geodata 自动更新 | `geodata` | 只为已有 3x-ui 开启 / 关闭 geoip、geosite 自动更新 |
 | Hysteria2 端口跳跃 | `hy2` | 用 nftables 重定向端口，重启后自动恢复，详见[文档](docs/hy2-port-hopping.md) |
@@ -71,7 +72,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/changshengyu/vps-toolkit/mai
 ```text
 主菜单
 ├─ 1. 节点部署 >        1 编辑并预览 → 2 编辑并部署；3 修改分流；4 编辑并重部署；5 查看结果
-├─ 2. 3x-ui 面板 >      安装 / 状态 / 路由 / geodata 更新
+├─ 2. 3x-ui 面板 >      安装 / 状态 / 路由 / geodata 更新 / SS2022 出站修复
 ├─ 3. Hysteria2 端口跳跃 >  安装或更新 / 状态 / 卸载
 ├─ 4. 系统设置（IPv6）>    查看状态 / 开启 / 关闭
 ├─ 5. VPS 多功能工具箱
