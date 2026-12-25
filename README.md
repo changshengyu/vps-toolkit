@@ -89,7 +89,24 @@ Docker 容器访问宿主机代理时，选 **9 → 6**，按提示选择容器�
 
 旧监控退役：在监控机和各旧节点分别执行 `vt monitor uninstall`。如需删除旧 Grafana 的专属 Tunnel 和 CNAME，先在监控机运行 `vt monitor tunnel-remove`。卸载保留数据和配置，不影响 Komari。
 
-选择 **6 → 1** 安装快捷命令，以后直接输入 `vt` 打开菜单，也可运行 `vt komari`、`vt help`、`vt deploy --config-only`。在线入口每次重新打开会下载 main；已打开的旧菜单不会自动切换代码，合并更新后请退出重开。原有 CLI 命令不变。
+### 安装或更新 `vt`
+
+用 root 打开最新版菜单，选择 **6 → 1**。旧版 `vt` 也要更新一次才能自动回退。安装后可直接输入 `vt` 打开菜单，或运行 `vt komari`、`vt help`、`vt deploy --config-only`。已经打开的菜单需退出重开才会切换版本。
+
+安装时会把入口、脚本、库和模板保存到 `/usr/local/share/vps-toolkit/vt.tar.gz`。每次启动优先从 GitHub 官方 codeload 下载 `main`，下载限时 8 秒。解压并检查关键文件和入口语法后更新本地副本。下载、解压或检查失败时会提示并自动使用本地副本，首次启动就断网也能打开菜单。需要联网的操作仍需网络。命令执行失败时保留原退出码，不会回退重试。
+
+如果首次安装或升级时 GitHub Raw 返回 503，可直接从官方压缩包安装，无需访问 Raw。
+
+```bash
+(
+  set -e
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+  curl -fsS https://codeload.github.com/changshengyu/vps-toolkit/tar.gz/refs/heads/main -o "$work/main.tar.gz"
+  tar -xzf "$work/main.tar.gz" -C "$work"
+  bash "$work/vps-toolkit-main/vps.sh" shortcut
+)
+```
 
 也可以克隆仓库后运行：
 

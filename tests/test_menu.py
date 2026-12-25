@@ -6,6 +6,7 @@ import select
 from pathlib import Path
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import time
 import unittest
@@ -23,6 +24,9 @@ class MenuTests(unittest.TestCase):
         (self.repo / "scripts").mkdir(parents=True)
         (self.repo / "lib").mkdir()
         shutil.copyfile(ROOT / "vps.sh", self.repo / "vps.sh")
+        shutil.copyfile(ROOT / "lib/vt.sh", self.repo / "lib/vt.sh")
+        (self.repo / "templates").mkdir()
+        (self.repo / "templates/xray-routing.jq").write_text("{}")
         # Limit the root override to this disposable fixture and shortcut path.
         (self.repo / "lib/common.sh").write_text((ROOT / "lib/common.sh").read_text() + '\nrequire_root() { return 0; }\n')
         stub = '''#!/usr/bin/env bash
@@ -170,12 +174,69 @@ exit "${MENU_ACTION_EXIT:-0}"
         self.assertTrue(os.access(self.shortcut, os.X_OK))
         text = self.shortcut.read_text()
         self.assertIn('"$@"', text)
-        self.assertIn("vps-toolkit/main/vps.sh", text)
+        self.assertIn("codeload.github.com/changshengyu/vps-toolkit", text)
+        self.assertNotIn("raw.githubusercontent.com", text)
         self.shortcut.write_text("unrelated program")
         result = self.run_menu("6\n1\n\nq\n")
         self.assertIn("未覆盖", result.stderr)
         self.assertEqual(self.shortcut.read_text(), "unrelated program")
         self.assertGreaterEqual(result.stdout.count("当前位置：主菜单 / 使用帮助与快捷命令"), 2)
+
+    def run_vt(self, *args, stdin="", code=0, **env):
+        result = subprocess.run([str(self.shortcut), *args], cwd=self.path, input=stdin,
+                                env={**self.env, **env}, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        return result
+
+    def test_shortcut_first_run_offline_after_temporary_install_is_removed(self):
+        (self.repo / "state.env").write_text("private")
+        self.run_menu("", "shortcut")
+        shutil.rmtree(self.repo)
+        result = self.run_vt(stdin="q\n")
+        self.assertIn("本地副本", result.stderr)
+        self.assertIn("主菜单", result.stdout)
+        self.run_vt("deploy", "two words", "*", MENU_ACTION_EXIT="42", code=42)
+        self.assertEqual([r["args"] for r in self.records()], [["two words", "*"]])
+        cache = self.path / "vt.cache.tar.gz"
+        with tarfile.open(cache) as archive:
+            self.assertIn("templates/xray-routing.jq", archive.getnames())
+            self.assertNotIn("state.env", archive.getnames())
+        cache.write_bytes(b"broken")
+        self.assertIn("重新安装", self.run_vt("help", code=1).stderr)
+
+    def test_shortcut_refresh_and_failed_download_never_replay_a_command(self):
+        self.shortcut.write_text("# vps-toolkit old shortcut")
+        self.run_menu("", "shortcut")
+        curl = self.path / "bin/curl"
+        curl.write_text("""#!/bin/sh
+while [ "$#" -gt 0 ] && [ "$1" != -o ]; do shift; done
+cp "$MENU_ARCHIVE" "$2"
+""")
+        package = self.path / "main.tar.gz"
+        entry = self.repo / "vps.sh"
+        entry.write_text('echo online-version\n' + entry.read_text())
+        with tarfile.open(package, "w:gz") as archive:
+            archive.add(self.repo, arcname="vps-toolkit-main")
+        self.env["MENU_ARCHIVE"] = str(package)
+        self.assertIn("online-version", self.run_vt("help").stdout)
+        result = self.run_vt("deploy", "once", MENU_ACTION_EXIT="42", code=42)
+        self.assertNotIn("本地副本", result.stderr)
+        self.assertEqual(len(self.records()), 1)
+        for fault in ("html", "missing", "syntax"):
+            with self.subTest(fault=fault):
+                if fault == "html":
+                    package.write_text("<html>503</html>")
+                else:
+                    entry.write_text("echo incomplete" if fault == "missing" else "if (")
+                    with tarfile.open(package, "w:gz") as archive:
+                        if fault == "missing":
+                            archive.add(entry, arcname="repo/vps.sh")
+                        else:
+                            archive.add(self.repo, arcname="repo")
+                result = self.run_vt("help")
+                self.assertIn("本地副本", result.stderr)
+                self.assertIn("online-version", result.stdout)
+                self.assertNotIn("incomplete", result.stdout)
 
     def test_eof_or_quit_never_starts_an_action_and_invalid_choice_can_recover(self):
         for input_path in ("", "7\n", "7\n6\nq\n", "2\n4\nq\n", "999\n7\n6\n0\n0\nq\n"):

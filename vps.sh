@@ -4,7 +4,7 @@
 
 set -euo pipefail
 
-REPO_ARCHIVE="${VPS_TOOLKIT_ARCHIVE:-https://github.com/changshengyu/vps-toolkit/archive/refs/heads/main.tar.gz}"
+REPO_ARCHIVE="${VPS_TOOLKIT_ARCHIVE:-https://codeload.github.com/changshengyu/vps-toolkit/tar.gz/refs/heads/main}"
 # 通过 curl | bash 运行时没有脚本路径，ROOT_DIR 留空以触发下载完整仓库
 ROOT_DIR=""
 if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
@@ -160,20 +160,25 @@ show_result() {
     fi
 }
 
-# 安装快捷命令：之后输入 vt 即可打开菜单（每次运行仓库最新版）
-install_shortcut() {
+# 在在线入口的临时目录被清理前，先保存可独立运行的副本。
+install_shortcut() (
+    local cache tmp
     require_root
-    if [ -e "$SHORTCUT" ] && ! grep -q "vps-toolkit" "$SHORTCUT" 2>/dev/null; then
+    if [ -L "$SHORTCUT" ] || { [ -e "$SHORTCUT" ] && ! grep -q "vps-toolkit" "$SHORTCUT" 2>/dev/null; }; then
         die "$SHORTCUT 已存在且不是本工具创建的，未覆盖。"
     fi
-    cat >"$SHORTCUT" <<SCRIPT
-#!/usr/bin/env bash
-# vps-toolkit 快捷命令：运行仓库最新版
-exec bash <(curl -fsSL $REPO_RAW_SCRIPT) "\$@"
-SCRIPT
-    chmod 755 "$SHORTCUT"
+    . "$ROOT_DIR/lib/vt.sh" || die "无法加载 vt 启动器。"
+    vt_ready "$ROOT_DIR" || die "工具箱文件不完整，未更新 vt。"
+    cache=$(vt_cache_path "$SHORTCUT")
+    mkdir -p "$(dirname "$cache")" || die "无法创建缓存目录。"
+    tmp=$(mktemp "$SHORTCUT.XXXXXXXX") || die "无法创建快捷命令。"
+    trap 'rm -f -- "$tmp"' EXIT
+    install -m 755 "$ROOT_DIR/lib/vt.sh" "$tmp" &&
+        vt_cache "$ROOT_DIR" "$cache" &&
+        mv -f -- "$tmp" "$SHORTCUT" || die "安装 vt 失败。"
     info "已安装快捷命令：输入 vt 打开菜单，也可以直接带参数，如 vt deploy --config-only。"
-}
+    info "已保存本地副本：$cache"
+)
 
 # Menu summaries read local state only; never source .env or query external APIs.
 status_monitor_role() {
