@@ -19,7 +19,7 @@ PARAM_SPECS=(
     "SS_ISP_PORT|ss-port|六六云 SS 端口||ai"
     "SS_ISP_METHOD|ss-method|六六云 SS 加密方式|2022-blake3-aes-256-gcm|ai_opt"
     "SS_ISP_PASS|ss-pass|六六云 SS 服务端密码||ai_secret"
-    "SS_ISP_CLIENT_PASS|ss-client-pass|六六云 SS2022 客户端密码（可留空）||ai_opt_secret"
+    "SS_ISP_CLIENT_PASS|ss-client-pass|六六云 SS2022 客户端密码（AES 默认必填，已拼接双密钥可留空）||ai_opt_secret"
     "PANEL_PORT|panel-port|面板端口|@rand_port|opt"
     "PANEL_USER|panel-user|面板用户名|@rand_str10|opt"
     "PANEL_PASS|panel-pass|面板密码|@rand_str16|opt"
@@ -203,9 +203,21 @@ check_param() {
     printf '每段 SS2022 密钥须为 %s 字节的标准 Base64（含末尾的 =）。' "$size"
 }
 
+ss_client_required() {
+    ss2022_supports_client_key "${SS_ISP_METHOD:-}" &&
+        [[ "${SS_ISP_PASS:-}" != *:* && "${SS_SINGLE_USER:-0}" != 1 ]]
+}
+
 validate_ss_passwords() {
     [ "$ENABLE_AI_ROUTE" = y ] || return 0
     local -n ss_errors="$1"
+    if ss2022_supports_client_key "$SS_ISP_METHOD"; then
+        if ss_client_required && [ -z "$SS_ISP_CLIENT_PASS" ]; then
+            ss_errors+=("SS_ISP_CLIENT_PASS 不能为空。请填写落地机客户端密钥，或提供已拼接的双密钥。仅单用户入站可用 --ss-single-user。")
+        elif [[ "${SS_SINGLE_USER:-0}" == 1 && ( -n "$SS_ISP_CLIENT_PASS" || "$SS_ISP_PASS" == *:* ) ]]; then
+            ss_errors+=("--ss-single-user 与双密钥冲突，请检查配置文件和上次部署的参数。")
+        fi
+    fi
     local var problem
     for var in SS_ISP_PASS SS_ISP_CLIENT_PASS; do
         problem="$(check_param "$var" "${!var}")"
@@ -281,7 +293,9 @@ collect_params() {
 
         prompt_optional=0
         if [ "$var" = SS_ISP_CLIENT_PASS ] && [ "${EDIT_PARAMS:-0}" != 1 ] &&
-            ss2022_supports_client_key "${SS_ISP_METHOD:-}"; then
+            ss_client_required && [ -z "$value" ]; then
+            # 旧状态或配置文件里的空值也需要重新询问。
+            source=""
             prompt_optional=1
         fi
         if [ -z "$source" ] || [ "$ASK_ALL" = "1" ]; then

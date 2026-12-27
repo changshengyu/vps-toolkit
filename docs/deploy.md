@@ -162,7 +162,7 @@ chmod 600 /root/.vps-toolkit/deploy.env
 | `NODE_NAME` | | `HY2_DOMAIN` 的第一段，用作入站备注前缀 |
 | `ENABLE_AI_ROUTE` | | `y`，AI 网站走六六云 SS |
 | `SS_ISP_ADDR` / `SS_ISP_PORT` / `SS_ISP_PASS` | 启用 AI 分流时 | |
-| `SS_ISP_CLIENT_PASS` | | SS2022 AES 客户端密码，可留空（`--ss-client-pass`） |
+| `SS_ISP_CLIENT_PASS` | SS2022 AES 默认必填 | 已在服务端字段拼接双密钥时可省略（`--ss-client-pass`） |
 | `SS_ISP_METHOD` | | `2022-blake3-aes-256-gcm` |
 | `PANEL_PORT` / `PANEL_USER` / `PANEL_PASS` / `PANEL_PATH` | | 随机生成 |
 | `SUB_PORT` | | `2096`，Clash / Mihomo 订阅服务端口 |
@@ -212,7 +212,7 @@ UUID、订阅 ID、两套 Reality 密钥对和 shortIds、VLESS Encryption 密�
 
 未启用 AI 分流时，去掉第 2、3 条和 SS 出站。
 
-对于 SS2022 AES 多用户入站，先在落地机的 3X-UI 添加并启用一个客户端。在线路机部署时，把落地机入站的服务端密码填入 `SS_ISP_PASS`，把该客户端的密码填入 `SS_ISP_CLIENT_PASS`。出站密码将保存为 `serverPSK:clientPSK`。留空客户端字段会沿用原有单密钥或预先拼好的双密钥。服务端字段已含双密钥时，单独输入客户端密码只会替换冒号后的部分。
+对于 SS2022 AES 多用户入站，先在落地机的 3X-UI 添加并启用一个客户端。在线路机部署时，把落地机入站的服务端密码填入 `SS_ISP_PASS`，把该客户端的密码填入 `SS_ISP_CLIENT_PASS`。出站密码将保存为 `serverPSK:clientPSK`。预览、完整部署和仅更新配置时都会检查两段密钥，旧状态中的空客户端字段也会触发检查。确实使用单用户入站时，每次运行显式传入 `--ss-single-user`，同时保持客户端字段为空。此选项不写入部署状态。服务端字段已含双密钥时，单独输入客户端密码只会替换冒号后的部分。
 
 只迁移现有线路机的出站时，使用 [SS2022 出站修复](3x-ui.md#修复-ss2022-出站认证)。之后若重新运行部署或更新 AI 分流配置，也请在部署参数里填入客户端密码。
 

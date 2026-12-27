@@ -35,6 +35,7 @@ class DeployEditorTests(unittest.TestCase):
             'CF_TOKEN': 'old-private-cf-token-123456', 'HY2_CERT_MODE': 'http', 'ACME_EMAIL': '',
             'NODE_NAME': 'old-node', 'ENABLE_AI_ROUTE': 'y', 'SS_ISP_ADDR': 'isp.example.test',
             'SS_ISP_PORT': '8388', 'SS_ISP_METHOD': '2022-blake3-aes-256-gcm',
+            'SS_ISP_CLIENT_PASS': base64.b64encode(b'x' * 32).decode(),
             'SS_ISP_PASS': base64.b64encode(b'1' * 32).decode(), 'PANEL_PORT': '12247',
             'PANEL_USER': 'admin', 'PANEL_PASS': 'old-panel-password', 'PANEL_PATH': 'old-path',
             'HY2_PORT': '443', 'HOP_RANGE': '20000-20100', 'REALITY_PORT': '443',
@@ -166,13 +167,44 @@ main --config-only --edit
         self.assertFalse((self.home / 'applied').exists())
         self.assertEqual(self.state.read_bytes(), self.original)
 
-    def test_ss2022_client_key_is_optional_and_replaces_an_already_combined_value(self):
+    def test_ss2022_missing_client_fails_closed(self):
+        for mode in ('--dry-run', '--config-only', '--yes'):
+            code = ('INTERACTIVE=0; require_root() { :; }; panel_installed() { return 0; }; '
+                    'detect_existing_panel() { :; }; main ' + mode + ' --ss-client-pass=')
+            result = self.shell(code, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('SS_ISP_CLIENT_PASS 不能为空', result.stderr)
+            self.assertNotIn(self.values['SS_ISP_PASS'], result.stdout + result.stderr)
+            self.assertEqual(self.state.read_bytes(), self.original)
+        self.shell('INTERACTIVE=0; main --dry-run --out "$OUT_DIR_TEST" --ai-route n --ss-client-pass=')
+        self.shell('INTERACTIVE=0; main --dry-run --out "$OUT_DIR_TEST" --ss-method aes-256-gcm --ss-client-pass=')
+
+    def test_ss2022_legacy_state_requires_client_and_single_user_is_explicit(self):
+        server = base64.b64encode(b's' * 16).decode()
+        client = base64.b64encode(b'c' * 16).decode()
+        del self.values['SS_ISP_CLIENT_PASS']
+        self.values.update(SS_ISP_PASS=server, SS_ISP_METHOD='2022-blake3-aes-128-gcm')
+        self.state.write_text(''.join(k + '=' + v + '\n' for k, v in self.values.items()))
+        cmd = 'main --dry-run --out "$OUT_DIR_TEST"'
+        missing = self.shell('INTERACTIVE=0; ' + cmd, check=False)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn('SS_ISP_CLIENT_PASS 不能为空', missing.stderr)
+        self.assertFalse((self.root / 'preview').exists())
+        edited = self.shell(cmd + ' --edit', f'0\nSS_ISP_CLIENT_PASS\n{client}\n0\n')
+        self.assertIn('SS_ISP_CLIENT_PASS 不能为空', edited.stderr)
+        self.assertNotIn(client, edited.stdout + edited.stderr)
+        conflict = self.shell(cmd + ' --ss-single-user --ss-client-pass ' + client, check=False)
+        self.assertNotEqual(conflict.returncode, 0)
+        self.assertIn('与双密钥冲突', conflict.stderr)
+
+    def test_ss2022_client_key_prompt_and_combined_value(self):
+        self.state.write_text(self.state.read_text().replace(self.values['SS_ISP_CLIENT_PASS'], ''))
         server = self.values['SS_ISP_PASS']
         old = base64.b64encode(b'o' * 32).decode()
         client = base64.b64encode(b'c' * 32).decode()
         preview = self.root / 'preview/payload/xray-routing.json'
         for flags, stdin, expected in (
-            ('', '\n', server),
+            (' --ss-single-user', '', server),
             (f' --ss-pass {server}:{old}', '\n', f'{server}:{old}'),
             ('', client + '\n', f'{server}:{client}'),
             (f' --ss-pass {server}:{old} --ss-client-pass {client}', '', f'{server}:{client}'),

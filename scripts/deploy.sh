@@ -26,6 +26,7 @@ ASSUME_YES=0
 REGEN=0
 REPLACE=""
 CONFIG_ONLY=0
+SS_SINGLE_USER=0
 SKIP_FIREWALL=0
 SKIP_HOP=0
 OUT_DIR=""
@@ -42,6 +43,7 @@ show_help() {
 选项：
   --dry-run            只生成配置并预览，不改动系统
   --config-only        只更新已有 3x-ui 的出站、路由和 geodata，不动入站、证书和面板
+  --ss-single-user     本次允许 SS2022 AES 单用户入站只使用服务端密钥
   --out 目录           预览输出目录（默认 ./deploy-preview）
   -i, --ask-all        逐项询问全部参数（回车使用默认值）
   --edit              编号编辑本次参数，完成后预览 / 确认部署；保留已有密钥
@@ -74,6 +76,7 @@ parse_args() {
         case "$arg" in
             --dry-run) DRY_RUN=1 ;;
             --config-only) CONFIG_ONLY=1 ;;
+            --ss-single-user) SS_SINGLE_USER=1 ;;
             --out) OUT_DIR="${2:?--out 需要目录}"; shift ;;
             --out=*) OUT_DIR="${arg#*=}" ;;
             -i | --ask-all) ASK_ALL=1 ;;

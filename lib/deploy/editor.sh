@@ -44,7 +44,7 @@ edit_params() {
             is_secret_kind "$kind" "$var" && value="$(mask_value "$value" "$var")"
             desc=""
             panel_parameter_locked "$var" && desc=" [只读]"
-            if [ "$var" = SS_ISP_CLIENT_PASS ]; then desc=" [SS2022 客户端密码，可留空]"; fi
+            if [ "$var" = SS_ISP_CLIENT_PASS ]; then desc=" [SS2022 AES 默认需要客户端密钥或已拼接的双密钥]"; fi
             printf '  %2d. %-16s %s%s\n' "${#rows[@]}" "$var" "${value:-（空）}" "$desc"
         done
         read -r -p "选择参数 [0 完成 / q 取消]: " choice || return 1
