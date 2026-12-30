@@ -63,6 +63,7 @@ AnyTLS 的订阅节点、单独分享链接和 Mihomo 配置都使用对应 WS �
 ## 证书和配置来源
 
 - 读取 `/root/.vps-toolkit/state.env` 中的 `HY2_DOMAIN`、`NODE_NAME`、`CDN_PORT` 和 `CLIENT_UUID`，再从 3x-ui 的 Xray 运行配置中匹配 WS TLS 客户端。缺少部署记录时尝试从唯一的 Hysteria TLS 入站和唯一的 WS TLS 客户端识别。匹配失败或不唯一时停止，避免用错账户。
+- 在 3x-ui 中重新启用客户端后，Xray 可能已经加载用户，但磁盘上的 `config.json` 仍显示空列表。若部署记录中有 `CDN_PORT` 和 `CLIENT_UUID`，且对应的 WS TLS 入站唯一、客户端列表为空，工具箱会调用当前 Xray 内核的 `api inbounduser`，按入站标签和 UUID 核对用户。只查询配置中监听 `127.0.0.1` 的本机 API，无需开放新端口或重启 Xray。若查询失败、用户不唯一或 UUID 不符，操作会停止。可运行 `vt anytls check` 复核。
 - 直接引用 `/root/cert/<HY2_DOMAIN>/fullchain.pem` 和 `privkey.pem`。沿用现有 acme.sh 续期，sing-box 监看证书文件变化。无需再申请证书或修改续期命令。
 - 修改 AI 规则、SS 凭据或更新 geodata 后无需同步。重建入站、更换域名、路径或 UUID 后，先确认部署记录与面板一致，再运行 `vt anytls sync`。
 - 独立内核和配置位于 `/opt/vps-toolkit-anytls/`。安装和更新从 [sing-box 官方发布页](https://github.com/SagerNet/sing-box/releases) 下载稳定版，核对 GitHub 发布资产 SHA-256。配置权限为 600，含 AnyTLS 密码与本机 WS 客户端 UUID。保留这份配置才能恢复原 AnyTLS 密码。

@@ -91,6 +91,38 @@ def unique(items, label):
     return items[0]
 
 
+def ws_inbounds(xray, state):
+    for inbound in xray["inbounds"]:
+        stream = inbound.get("streamSettings") or {}
+        if (inbound.get("protocol") == "vless" and stream.get("network") == "ws"
+                and stream.get("security") == "tls"
+                and (not state.get("CDN_PORT") or str(inbound["port"]) == state["CDN_PORT"])):
+            yield inbound
+
+
+def runtime_client(panel, xray, tag, client_id):
+    api = xray.get("api") or {}
+    if not tag or not api.get("tag") or "HandlerService" not in (api.get("services") or []):
+        raise Error("WS 客户端列表为空，无法确认本机 Xray 用户查询接口。")
+    listener = unique([i for i in xray["inbounds"] if i.get("tag") == api["tag"]], "Xray API 入站")
+    core = panel.core()
+    if listener.get("listen") != "127.0.0.1" or not core:
+        raise Error("无法确认本机 Xray 进程或回环 API 监听地址。")
+    port = port_number(listener.get("port"))
+    try:
+        result = subprocess.run(
+            [str(core[1]), "api", "inbounduser", f"--server=127.0.0.1:{port}", "-tag=" + tag],
+            capture_output=True, check=True, timeout=6,
+        )
+        users = json.loads(result.stdout)["users"]
+        accounts = [user["account"] for user in users]
+        matches = [account for account in accounts if account.get("id") == client_id]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+        # The API response and command output may contain credentials.
+        raise Error("无法读取本机 Xray 的 WS 客户端，请检查 API 和内核状态。") from None
+    return unique(matches, "运行中的 WS TLS 客户端")
+
+
 def render(xray, state, port, password):
     inbounds = xray["inbounds"]
     host = state.get("HY2_DOMAIN") or unique([
@@ -100,14 +132,8 @@ def render(xray, state, port, password):
     ], "直连域名")
     cert = CERTS / domain(host)
     matches = []
-    for inbound in inbounds:
-        stream = inbound.get("streamSettings") or {}
-        if (inbound.get("protocol") != "vless" or stream.get("network") != "ws"
-                or stream.get("security") != "tls"):
-            continue
-        if state.get("CDN_PORT") and str(inbound["port"]) != state["CDN_PORT"]:
-            continue
-        for user in inbound["settings"]["clients"]:
+    for inbound in ws_inbounds(xray, state):
+        for user in inbound["settings"].get("clients") or []:
             if state.get("CLIENT_UUID") and state["CLIENT_UUID"] != user.get("id"):
                 continue
             matches.append((inbound, user))
@@ -251,7 +277,16 @@ def managed():
 
 
 def panel_config(port, password):
-    return render(Panel().read_config(), deployment(), port, password)
+    panel = Panel()
+    xray, state = panel.read_config(), deployment()
+    # 3x-ui can enable a client through the Xray API without rewriting config.json.
+    if state.get("CDN_PORT") and state.get("CLIENT_UUID"):
+        candidates = list(ws_inbounds(xray, state))
+        if len(candidates) == 1 and candidates[0]["settings"].get("clients") in (None, []):
+            inbound = candidates[0]
+            client = runtime_client(panel, xray, inbound.get("tag"), state["CLIENT_UUID"])
+            inbound["settings"]["clients"] = [client]
+    return render(xray, state, port, password)
 
 
 def check_certificate(tls):

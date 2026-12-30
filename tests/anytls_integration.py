@@ -1,5 +1,6 @@
 """Run with sing-box, xray and OpenSSL on PATH. All test traffic stays on loopback."""
 from contextlib import contextmanager, ExitStack
+from copy import deepcopy
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -76,13 +77,16 @@ def test(tmp):
     os.environ["SSL_CERT_FILE"] = cert
     ws_port, port, local = free_port(), free_port(), free_port()
     identity = str(uuid.uuid4())
-    xray = {"log": {"loglevel": "warning"}, "inbounds": [{
-        "listen": "127.0.0.1", "port": ws_port, "protocol": "vless",
-        "settings": {"clients": [{"id": identity}], "decryption": "none"},
+    xray = {"log": {"loglevel": "warning"}, "api": {"tag": "api", "services": ["HandlerService"]},
+            "inbounds": [{
+        "listen": "127.0.0.1", "port": ws_port, "protocol": "vless", "tag": "ws",
+        "settings": {"clients": [{"id": identity, "email": "test@example.test"}], "decryption": "none"},
         "streamSettings": {"network": "ws", "security": "tls", "wsSettings": {"path": "/ws", "host": cdn},
                            "tlsSettings": {"serverName": cdn, "alpn": ["http/1.1"], "rejectUnknownSni": True,
                                            "certificates": [{"certificateFile": cert, "keyFile": key}]}}
-    }], "outbounds": [], "routing": {"rules": [
+    }, {"tag": "api", "protocol": "tunnel", "listen": "127.0.0.1", "port": free_port(),
+        "settings": {"address": "127.0.0.1"}}], "outbounds": [], "routing": {"rules": [
+        {"inboundTag": ["api"], "outboundTag": "api"},
         {"domain": ["full:ai.example.test"], "network": "udp", "port": "443", "outboundTag": "blocked"},
         {"domain": ["full:ai.example.test"], "network": "tcp", "outboundTag": "isp"}
     ]}}
@@ -137,6 +141,16 @@ def test(tmp):
                              "redirect": f"127.0.0.1:{http.server_port}"}})
         xray["outbounds"].append({"tag": "blocked", "protocol": "blackhole"})
         backend = stack.enter_context(process("backend", "xray", xray, ws_port))
+        # Simulate a stale disk snapshot, keeping the actual Xray CLI and API in the test.
+        disk = deepcopy(xray)
+        disk["inbounds"][0]["settings"]["clients"] = []
+        state = {"HY2_DOMAIN": domain, "CLIENT_UUID": identity, "CDN_PORT": str(ws_port)}
+        with patch.object(anytls, "Panel") as panel, patch.object(anytls, "deployment", return_value=state):
+            panel.return_value.read_config.return_value = disk
+            panel.return_value.core.return_value = (None, "xray")
+            recovered = anytls.panel_config(port, "test-password")
+            assert recovered == anytls.render(xray, state, port, "test-password")
+            print("Empty WS client list → live Xray API → matching AnyTLS config OK")
         anytls.check_backend(config)
         stack.enter_context(process("server", "sing-box", config, port))
         anytls.check_listener(config)

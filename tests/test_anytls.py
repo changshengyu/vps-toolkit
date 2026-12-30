@@ -80,6 +80,74 @@ class AnyTLSTests(unittest.TestCase):
         self.assertNotIn("secret-path", output)
         self.assertFalse(json.loads(output.split("  - ")[1])["skip-cert-verify"])
 
+    def runtime_fixture(self):
+        m.STATE.write_text(f"CLIENT_UUID={ID}\nCDN_PORT=8443\n")
+        disk = panel()
+        ws = disk["inbounds"][1]
+        ws["tag"] = "ws-test"
+        ws["settings"]["clients"] = []
+        disk["api"] = {"tag": "control", "services": ["HandlerService"]}
+        disk["inbounds"].append({"tag": "control", "listen": "127.0.0.1", "port": 50123})
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        service = stack.enter_context(patch.object(m, "Panel")).return_value
+        service.read_config.return_value = disk
+        service.core.return_value = (Path("/proc/123"), Path("/custom/bin/xray-linux-arm64"))
+        run = stack.enter_context(patch.object(m.subprocess, "run"))
+        return disk, service, run
+
+    def test_runtime_ws_uses_deployed_uuid_and_local_panel_core(self):
+        disk, _, run = self.runtime_fixture()
+        run.return_value.stdout = json.dumps({"users": [
+            {"account": {"id": "other"}}, {"account": {"id": ID, "extra": "private"}}]})
+        self.assertEqual(m.panel_config(10443, "test"), m.render(panel(), {}, 10443, "test"))
+        run.assert_called_once_with(
+            ["/custom/bin/xray-linux-arm64", "api", "inbounduser", "--server=127.0.0.1:50123",
+             "-tag=ws-test"], capture_output=True, check=True, timeout=6)
+
+    def test_no_query_for_static_users_or_missing_deployment_identity(self):
+        disk, service, run = self.runtime_fixture()
+        settings = disk["inbounds"][1]["settings"]
+        settings["clients"] = [{"id": ID}]
+        self.assertEqual(m.panel_config(10443, "test"), m.render(panel(), {}, 10443, "test"))
+        settings["clients"] = [{"id": "other"}]
+        with self.assertRaises(m.Error):
+            m.panel_config(10443, "test")
+        settings["clients"] = []
+        for state in ("CDN_PORT=8443", f"CLIENT_UUID={ID}", f"CLIENT_UUID={ID}\nCDN_PORT=443"):
+            m.STATE.write_text(state)
+            with self.assertRaises(m.Error):
+                m.panel_config(10443, "test")
+        service.core.assert_not_called()
+        run.assert_not_called()
+
+    def test_runtime_rejects_unverified_endpoint_or_ambiguous_ws(self):
+        disk, service, run = self.runtime_fixture()
+        for obj, changes in ((disk["inbounds"][-1], {"listen": "0.0.0.0"}),
+                             (disk["inbounds"][-1], {"port": 65536}),
+                             (disk["api"], {"services": []}), (disk["inbounds"][1], {"tag": ""}),
+                             (disk, {"inbounds": disk["inbounds"] + [disk["inbounds"][1]]})):
+            with patch.dict(obj, changes), self.assertRaises(m.Error):
+                m.panel_config(10443, "test")
+        service.core.return_value = None
+        with self.assertRaises(m.Error):
+            m.panel_config(10443, "test")
+        run.assert_not_called()
+
+    def test_runtime_rejects_malformed_ambiguous_or_failed_queries_without_leaks(self):
+        _, _, run = self.runtime_fixture()
+        for accounts in ([], [{"id": "other"}], [{"id": ID}] * 2, [{"id": ID, "flow": "vision"}]):
+            run.return_value.stdout = json.dumps({"users": [{"account": a} for a in accounts]})
+            with self.assertRaises(m.Error):
+                m.panel_config(10443, "test")
+        run.return_value.stdout = "private"
+        for failure in (None, subprocess.TimeoutExpired("cmd", 6),
+                        subprocess.CalledProcessError(1, "cmd", stderr=b"private")):
+            run.side_effect = failure
+            with self.assertRaises(m.Error) as caught:
+                m.panel_config(10443, "test")
+            self.assertNotIn("private", str(caught.exception) + self.out.getvalue())
+
     def test_no_overwriting_other_services(self):
         self.home.mkdir()
         with self.assertRaises(m.Error):
