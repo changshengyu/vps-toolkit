@@ -11,6 +11,7 @@
 | 修复 SS2022 出站 | `ss2022-repair` | 在线路机复用原服务端密钥，只输入落地机客户端密码 |
 | 路由域策略 | `routing` | 只把已有 3x-ui 的路由域策略改为 `IPIfNonMatch` |
 | geodata 自动更新 | `geodata` | 只为已有 3x-ui 开启 / 关闭 geoip、geosite 自动更新 |
+| AnyTLS | `anytls` | 可选的 sing-box 服务，复用证书和本机 3x-ui 分流，自动加入通用订阅，详见[文档](docs/anytls.md) |
 | Hysteria2 端口跳跃 | `hy2` | 用 nftables 重定向端口，重启后自动恢复，详见[文档](docs/hy2-port-hopping.md) |
 | 3x-ui 面板 | `3x-ui` | 运行 [3x-ui](https://github.com/MHSanaei/3x-ui) 官方安装脚本，详见[文档](docs/3x-ui.md) |
 | 多 VPS 监控 | `monitor` | 集中端 Prometheus + Grafana、节点端 Node Exporter，HTTPS 双向证书认证、源 IP 限制，详见[文档](docs/monitoring.md) |
@@ -80,6 +81,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/changshengyu/vps-toolkit/mai
 ├─ 7. Komari 监控 >       安装 / 更新服务端和 Agent
 ├─ 8. ISP HTTPS 静态站点（Reality SNI）>
 ├─ 9. 1Panel 可视化面板 >
+├─ 10. AnyTLS（sing-box）>  安装 / 导出 / 改端口和密码 / 同步 / 检查 / 服务管理 / 通用订阅
 └─ 0. 退出
 ```
 
@@ -126,6 +128,11 @@ bash vps.sh deploy --config-only  # 旧机器只更新出站、路由和 geodata
 bash vps.sh deploy --help       # 查看全部参数和选项
 bash vps.sh routing             # 已有 3x-ui 的路由域策略改为 IPIfNonMatch
 bash vps.sh geodata             # 已有 3x-ui 开启 geodata 自动更新（off 关闭）
+bash vps.sh anytls install      # 已部署的节点可选装 AnyTLS，默认 TCP 10443
+bash vps.sh anytls link         # 旧版升级后关联订阅，启用客户端备注自动同步
+bash vps.sh anytls url          # 查看给 Sub-Store 使用的通用订阅地址（含密钥）
+bash vps.sh anytls check        # 检查两端证书、本机 WS 和已关联的通用订阅
+bash vps.sh anytls show         # 显示独立分享链接和 Mihomo 配置（含密码）
 bash vps.sh hy2 install         # 安装或更新端口跳跃规则
 bash vps.sh hy2 status          # 查看端口跳跃状态
 bash vps.sh hy2 uninstall       # 卸载端口跳跃规则

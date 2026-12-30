@@ -48,6 +48,7 @@ show_help() {
   deploy [选项]              一键部署 3x-ui 节点（--help 查看选项）
   hy2 install|status|uninstall
                              管理 Hysteria2 端口跳跃
+  anytls [操作]              管理 sing-box AnyTLS，沿用本机 3x-ui 分流
   3x-ui install|status       安装 3x-ui 或查看状态
   routing [策略]             修改 3x-ui 路由域策略（默认 IPIfNonMatch）
   geodata [cron|off]         开启 / 关闭 3x-ui 的 geodata 自动更新
@@ -575,6 +576,26 @@ komari_menu() {
     done
 }
 
+anytls_menu() {
+    local actions=(install show port passwd update status logs restart sync check start stop uninstall link url unlink)
+    while [ "$MENU_HOME" -eq 0 ]; do
+        menu_header "主菜单 / AnyTLS"
+        menu_items "AnyTLS（sing-box → 本机 3x-ui）" \
+            "安装或重新应用（默认 TCP 10443）" "查看分享链接和 Mihomo 配置（含密码）" \
+            "修改端口" "修改密码" "更新内核" "查看状态" "查看日志" "重启" \
+            "同步域名、证书路径和 WS 参数" "检查连接" "启动" "停止" "卸载" \
+            "关联到 3x-ui 通用订阅" "查看 3x-ui 通用订阅地址（含密钥）" "解除通用订阅关联"
+        menu_navigation
+        read_choice 16
+        case "$CHOICE" in
+            0) return 0 ;;
+            [1-9]|1[0-6]) run bash "$ROOT_DIR/scripts/anytls.sh" "${actions[CHOICE-1]}" ;;
+            *) warn "无效选项：$CHOICE"; continue ;;
+        esac
+        pause
+    done
+}
+
 main_menu() {
     while true; do
         MENU_HOME=0
@@ -588,9 +609,10 @@ main_menu() {
             "使用帮助 / 快捷命令 >" \
             "Komari 监控（服务端 / Agent / 域名）>" \
             "ISP HTTPS 静态站点（Reality SNI）>" \
-            "1Panel 可视化面板 >"
+            "1Panel 可视化面板 >" \
+            "AnyTLS（sing-box）>"
         menu_navigation 退出
-        read_choice 9
+        read_choice 10
         case "$CHOICE" in
             1) deploy_menu ;;
             2) xui_menu ;;
@@ -601,6 +623,7 @@ main_menu() {
             7) komari_menu ;;
             8) sni_site_menu ;;
             9) onepanel_menu ;;
+            10) anytls_menu ;;
             0) if [ "$MENU_HOME" -eq 1 ]; then continue; fi; exit 0 ;;
             *) warn "无效选项：$CHOICE" ;;
         esac
@@ -635,6 +658,15 @@ case "${1:-menu}" in
             if [ "$MENU_HOME" -eq 1 ]; then main_menu; fi
         else
             bash "$ROOT_DIR/scripts/1panel.sh" "$@"
+        fi
+        ;;
+    anytls)
+        shift
+        if [ "$#" -eq 0 ]; then
+            anytls_menu
+            if [ "$MENU_HOME" -eq 1 ]; then main_menu; fi
+        else
+            bash "$ROOT_DIR/scripts/anytls.sh" "$@"
         fi
         ;;
     sni-site)

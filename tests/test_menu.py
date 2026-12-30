@@ -39,7 +39,7 @@ CODE
 exit "${MENU_ACTION_EXIT:-0}"
 '''
         for name in ("deploy.sh", "monitor.sh", "3x-ui.sh", "xui-routing.sh", "xui-geodata.sh", "xui-ss-repair.sh",
-                     "hy2-port-hopping.sh", "ipv6.sh", "vps-tools.sh", "sni-site.sh", "komari.sh", "1panel.sh"):
+                     "hy2-port-hopping.sh", "ipv6.sh", "vps-tools.sh", "sni-site.sh", "komari.sh", "1panel.sh", "anytls.sh"):
             (self.repo / "scripts" / name).write_text(stub)
         denied = self.path / "bin"
         denied.mkdir()
@@ -107,6 +107,17 @@ exit "${MENU_ACTION_EXIT:-0}"
     def test_ss2022_repair_cli_dispatch(self):
         self.run_menu("", "ss2022-repair", "--help")
         self.assertEqual([(r["script"], r["args"]) for r in self.records()], [("xui-ss-repair.sh", ["--help"])])
+
+    def test_anytls_menu_and_cli(self):
+        for i, action in enumerate(("install", "show", "port", "passwd", "update", "status",
+                                    "logs", "restart", "sync", "check", "start", "stop", "uninstall", "link", "url", "unlink"), 1):
+            self.calls.unlink(missing_ok=True)
+            result = self.run_menu(f"10\n{i}\n\nq\n")
+            self.assertIn("10. AnyTLS", result.stdout)
+            self.assertEqual([(r["script"], r["args"]) for r in self.records()], [("anytls.sh", [action])])
+        self.calls.unlink()
+        self.run_menu("", "anytls", "install", "--port", "11443")
+        self.assertEqual(self.records()[0]["args"], ["install", "--port", "11443"])
 
     def test_1panel_menu_and_cli_dispatch(self):
         routes = {(1,): ['install'], (2,): ['status'], (3,): ['access'], (4,): ['restart'], (5,): ['uninstall'], (6,): ['docker-proxy']}
