@@ -30,7 +30,9 @@
 | VLESS + Reality + XHTTP | TCP 30115 | 外加 VLESS Encryption（ML-KEM-768） |
 | VLESS + WS + TLS | TCP 8443 | 经 Cloudflare CDN |
 
-4 个入站共用一个客户端和订阅 ID。分流规则：AI 网站走 ISP 出站，屏蔽回国流量（`geoip:cn`）、内网地址和 BT。geoip、geosite 每天北京时间 04:00 自动更新。
+4 个入站共用一个客户端和订阅 ID。新部署时按提示输入一次客户端备注，例如 `云悠-JP-共享`。入站备注固定为 `hy2`、`reality`、`xhttp`、`cdn-ws`。另行安装并关联 AnyTLS 后，它会跟随客户端备注命名，例如 `云悠-JP-共享|AnyTLS`。
+
+分流规则：AI 网站走 ISP 出站，屏蔽回国流量（`geoip:cn`）、内网地址和 BT。geoip、geosite 每天北京时间 04:00 自动更新。
 
 ## 快速开始
 

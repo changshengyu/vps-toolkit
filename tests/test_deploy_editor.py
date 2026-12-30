@@ -41,6 +41,7 @@ class DeployEditorTests(unittest.TestCase):
             'HY2_PORT': '443', 'HOP_RANGE': '20000-20100', 'REALITY_PORT': '443',
             'XHTTP_PORT': '30115', 'CDN_PORT': '8443', 'CDN_WS_PATH': '/ws-old',
             'XHTTP_PATH': '/xhttp-old', 'CLIENT_EMAIL': 'client-old', 'GEODATA_CRON': '0 20 * * *',
+            'CLIENT_COMMENT': '旧厂商-JP-普线',
             'CLIENT_UUID': 'd94030c8-1af7-44ab-9b85-9d08d08e3fac', 'SUB_ID': 'old-subscription',
             'HY2_AUTH': 'old-hy-auth', 'SALAMANDER_PASS': 'old-salamander',
             'REALITY_TCP_PRIV': 'old-tcp-private', 'REALITY_TCP_PUB': 'old-tcp-public',
@@ -60,6 +61,55 @@ class DeployEditorTests(unittest.TestCase):
         if check:
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
+
+    def test_fresh_deploy_prompts_for_one_comment_and_keeps_protocol_remarks(self):
+        self.state.unlink()
+        self.env.update(REALITY_DOMAIN='sni.example.test', HY2_DOMAIN='vps.example.test',
+                        CDN_DOMAIN='cdn.example.test', CF_TOKEN='dummy', ENABLE_AI_ROUTE='n')
+        (self.home / 'deploy.env').write_text('CLIENT_COMMENT=\n')
+        result = self.shell('main --dry-run --out "$OUT_DIR_TEST"', '云悠\n云悠-JP-共享\n')
+        self.assertIn('厂商-地区-其他信息', result.stderr)
+        self.assertFalse(self.state.exists())
+        preview = self.root / 'preview'
+        self.assertIn('云悠-JP-共享|AnyTLS', (preview / 'plan.txt').read_text())
+        identities = set()
+        for directory in ('readable', 'payload'):
+            remarks = []
+            for path in sorted((preview / directory).glob('0*.json')):
+                inbound = json.loads(path.read_text())
+                remarks.append(inbound['remark'])
+                settings = inbound['settings']
+                if directory == 'payload':
+                    settings = json.loads(settings)
+                client, = settings['clients']
+                self.assertEqual(client['comment'], '云悠-JP-共享')
+                identities.add((client['email'], client['subId']))
+            self.assertEqual(remarks, ['hy2', 'reality', 'xhttp', 'cdn-ws'])
+        self.assertEqual(len(identities), 1)
+
+    def test_comment_sources_and_invalid_noninteractive_values(self):
+        cmd = 'INTERACTIVE=0; main --dry-run --out "$OUT_DIR_TEST"'
+        (self.home / 'deploy.env').write_text('CLIENT_COMMENT=66cloud-美国-CN2 GIA\n')
+        self.assertIn('66cloud-美国-CN2 GIA|AnyTLS', self.shell(cmd).stdout)
+        self.env['CLIENT_COMMENT'] = 'bytevirt-JP-DC3'
+        self.assertIn('bytevirt-JP-DC3|AnyTLS', self.shell(cmd).stdout)
+        self.assertIn('v.ps-JP-Tokyo-SB|AnyTLS', self.shell(cmd + ' --client-comment v.ps-JP-Tokyo-SB').stdout)
+        for value in ('云悠', '云悠-JP', '云悠--共享', '云悠- -共享', '云悠-JP-共享|hy2', 'a-b-c\nx=y'):
+            with self.subTest(value=value):
+                self.env['CLIENT_COMMENT'] = value
+                result = self.shell(cmd, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('CLIENT_COMMENT', result.stderr)
+
+    def test_legacy_state_requires_comment_only_on_full_deploy(self):
+        self.state.write_text(''.join(k + '=' + v + '\n' for k, v in self.values.items() if k != 'CLIENT_COMMENT'))
+        result = self.shell('INTERACTIVE=0; main --dry-run --out "$OUT_DIR_TEST"', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('--client-comment', result.stderr)
+        self.shell('''INTERACTIVE=0
+require_root() { :; }; panel_installed() { return 0; }; detect_existing_panel() { :; }
+run_config_only() { :; }
+main --config-only -y''')
 
     def test_edit_selected_token_and_domain_renders_new_values_preserves_keys_and_state(self):
         result = self.shell('main --dry-run --edit --out "$OUT_DIR_TEST"',
@@ -95,10 +145,11 @@ run_deploy() {
     touch "$DEPLOY_HOME/applied"
 }
 main --replace --edit
-''', '4\nnew-cdn.example.test\n0\ny\n')
+''', '4\nnew-cdn.example.test\nCLIENT_COMMENT\n云悠-英国-共享\n0\ny\n')
         self.assertTrue((self.home / 'applied').exists())
         saved = dict(line.split('=', 1) for line in self.state.read_text().splitlines() if line and not line.startswith('#'))
         self.assertEqual(saved['CDN_DOMAIN'], 'new-cdn.example.test')
+        self.assertEqual(saved['CLIENT_COMMENT'], '云悠-英国-共享')
         self.assertEqual(saved['CLIENT_UUID'], self.values['CLIENT_UUID'])
         self.assertIn('new-cdn.example.test', result.stdout)
 
@@ -138,7 +189,7 @@ main --config-only --edit
         saved = dict(line.split('=', 1) for line in self.state.read_text().splitlines() if line and not line.startswith('#'))
         self.assertEqual(saved['SS_ISP_PORT'], '9443')
         self.assertEqual(saved['SS_ISP_CLIENT_PASS'], client)
-        for key in ('CLIENT_UUID', 'REALITY_TCP_PRIV', 'PANEL_PASS', 'CF_TOKEN'):
+        for key in ('CLIENT_UUID', 'CLIENT_COMMENT', 'REALITY_TCP_PRIV', 'PANEL_PASS', 'CF_TOKEN'):
             self.assertEqual(saved[key], self.values[key])
         self.assertEqual(self.state.stat().st_mode & 0o777, 0o600)
         previous = self.state.read_bytes()

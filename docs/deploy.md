@@ -9,7 +9,13 @@
 | VLESS + Reality + XHTTP | TCP 30115 | 外加 VLESS Encryption（ML-KEM-768） |
 | VLESS + WS + TLS | TCP 8443 | 经 Cloudflare CDN |
 
-4 个入站共用一个客户端和订阅 ID。
+4 个入站共用一个客户端和订阅 ID，入站备注依次为 `hy2`、`reality`、`xhttp`、`cdn-ws`。
+
+新部署时按提示输入一次客户端备注，格式为 `厂商-地区-其他信息`。例如输入 `云悠-JP-共享`，Reality 的订阅名称就以 `云悠-JP-共享|reality` 开头。线路信息可以包含空格或更多分段，例如 `66cloud-美国-CN2 GIA`、`v.ps-JP-Tokyo-SB`。各段不能为空，备注中不能包含竖线或控制字符。
+
+另行安装并[关联 AnyTLS](anytls.md) 后，同一订阅中会出现 `云悠-JP-共享|AnyTLS`。日常改名只需在 3x-ui 的「客户端」里修改备注，等待约 30 秒再刷新订阅。无需修改入站备注。
+
+完整部署会保存并复用客户端备注。旧部署首次完整重跑时需补填，非交互运行可传 `--client-comment`。如果后来在面板改过名，覆盖入站前请用 `--edit` 或 `--client-comment` 核对并更新保存的备注。仅更新分流（`--config-only`）无需填写备注。
 
 ## 快速开始
 
@@ -124,6 +130,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/changshengyu/vps-toolkit/mai
   --reality-domain myweb.example.com \
   --hy2-domain vps01.example.com \
   --cdn-domain cdn01.example.com \
+  --client-comment '云悠-JP-共享' \
   --cf-token xxxx \
   --ss-addr isp.example.com --ss-port 8388 --ss-pass xxxx
 ```
@@ -159,7 +166,7 @@ chmod 600 /root/.vps-toolkit/deploy.env
 | `CF_TOKEN` | 是 | 权限 Zone:DNS:Edit |
 | `HY2_CERT_MODE` | | `http`（HTTP 验证，需要 TCP 80）；`dns` 用 CF Token |
 | `ACME_EMAIL` | | 空 |
-| `NODE_NAME` | | `HY2_DOMAIN` 的第一段，用作入站备注前缀 |
+| `NODE_NAME` | | `HY2_DOMAIN` 的第一段，作为节点内部标识 |
 | `ENABLE_AI_ROUTE` | | `y`，AI 网站走六六云 SS |
 | `SS_ISP_ADDR` / `SS_ISP_PORT` / `SS_ISP_PASS` | 启用 AI 分流时 | |
 | `SS_ISP_CLIENT_PASS` | SS2022 AES 默认必填 | 已在服务端字段拼接双密钥时可省略（`--ss-client-pass`） |
@@ -170,6 +177,7 @@ chmod 600 /root/.vps-toolkit/deploy.env
 | `REALITY_PORT` / `XHTTP_PORT` / `CDN_PORT` | | `443` / `30115` / `8443` |
 | `CDN_WS_PATH` / `XHTTP_PATH` | | 随机路径 |
 | `CLIENT_EMAIL` | | 随机生成 |
+| `CLIENT_COMMENT` | 完整部署必填 | 客户端备注，格式为 `厂商-地区-其他信息` |
 | `GEODATA_CRON` | | `0 20 * * *`（UTC 20:00，即北京时间 04:00）；`off` 关闭 geodata 自动更新 |
 
 部署完成后，脚本通过 `POST /panel/api/setting/all` 读取现有设置，只修改订阅相关字段，再通过 `POST /panel/api/setting/update` 保存。Clash / Mihomo 输出路径沿用已有 `subClashPath`，新面板没有设置时使用 `/mihomo`。备注模板为：

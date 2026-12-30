@@ -13,7 +13,7 @@ PARAM_SPECS=(
     "CF_TOKEN|cf-token|Cloudflare API Token（Zone:DNS:Edit）||secret"
     "HY2_CERT_MODE|hy2-cert-mode|hy2 证书验证方式（http 或 dns）|http|opt"
     "ACME_EMAIL|acme-email|ACME 注册邮箱（可留空）||opt"
-    "NODE_NAME|node-name|节点备注前缀|@node_name|opt"
+    "NODE_NAME|node-name|节点内部标识|@node_name|opt"
     "ENABLE_AI_ROUTE|ai-route|AI 网站走六六云 SS 出站（y/n）|y|opt"
     "SS_ISP_ADDR|ss-addr|六六云 SS 地址||ai"
     "SS_ISP_PORT|ss-port|六六云 SS 端口||ai"
@@ -34,6 +34,7 @@ PARAM_SPECS=(
     "XHTTP_PATH|xhttp-path|XHTTP 路径|@rand_path|opt"
     "CLIENT_EMAIL|client-email|客户端标识（email）|@rand_str10|opt"
     "GEODATA_CRON|geodata-cron|geodata 自动更新时间（cron，UTC；off 关闭）|0 20 * * *|opt"
+    "CLIENT_COMMENT|client-comment|客户端备注（厂商-地区-其他信息，例如 云悠-JP-共享）||req"
 )
 
 # --config-only 模式只用到这些参数（出站、路由和 geodata）
@@ -179,9 +180,17 @@ valid_ss2022_key() {
         [ "$bytes" -eq "$size" ]
 }
 
-# 兼容已有的单密钥和预先拼好的双密钥；客户端参数只接受一段。
 check_param() {
-    local var="$1" value="$2" method="${SS_ISP_METHOD:-}" size
+    local var="$1" value="$2" method="${SS_ISP_METHOD:-}" size part
+    if [ "$var" = CLIENT_COMMENT ]; then
+        # 订阅用 | 拼接协议名，备注至少三段，线路信息可包含空格或更多分段。
+        part='[^[:space:]|-]+( +[^[:space:]|-]+)*'
+        if [[ "$value" =~ [[:cntrl:]] || ! "$value" =~ ^$part(-$part){2,}$ ]]; then
+            printf '请按厂商-地区-其他信息填写，例如 云悠-JP-共享，不能有空段、竖线或控制字符。'
+        fi
+        return 0
+    fi
+    # 兼容已有的单密钥和预先拼好的双密钥；客户端参数只接受一段。
     case "$var" in SS_ISP_PASS | SS_ISP_CLIENT_PASS) ;; *) return 0 ;; esac
     [ -n "$value" ] || return 0
     if { [ "$var" = SS_ISP_CLIENT_PASS ] ||
@@ -292,6 +301,10 @@ collect_params() {
         is_secret_kind "$kind" "$var" && hidden=1
 
         prompt_optional=0
+        if [ "$var" = CLIENT_COMMENT ] && [ -z "$value" ]; then
+            # 配置示例中的空值也需要交互补填。
+            source=""
+        fi
         if [ "$var" = SS_ISP_CLIENT_PASS ] && [ "${EDIT_PARAMS:-0}" != 1 ] &&
             ss_client_required && [ -z "$value" ]; then
             # 旧状态或配置文件里的空值也需要重新询问。
@@ -370,8 +383,10 @@ validate_config_params() {
 }
 
 validate_params() {
-    local errors=() p start end
+    local errors=() p start end problem
     validate_ss_passwords errors
+    problem="$(check_param CLIENT_COMMENT "$CLIENT_COMMENT")"
+    [ -z "$problem" ] || errors+=("CLIENT_COMMENT：$problem")
 
     for p in REALITY_DOMAIN HY2_DOMAIN CDN_DOMAIN; do
         is_domain "${!p}" || errors+=("$p 不是有效域名：${!p}")

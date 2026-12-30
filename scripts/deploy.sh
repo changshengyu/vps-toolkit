@@ -136,6 +136,8 @@ print_plan() {
    - $HY2_DOMAIN：$hy2_cert，同时设为面板证书
    - $CDN_DOMAIN：DNS 验证（CF Token），只给 WS+TLS 入站使用
 4. 通过面板 API 导入 4 个入站，客户端 $CLIENT_EMAIL 共用订阅 ID ${SUB_ID:-（部署时生成）}
+   入站备注为 hy2、reality、xhttp、cdn-ws，客户端备注为 $CLIENT_COMMENT
+   订阅名称示例 $CLIENT_COMMENT|reality，另行安装 AnyTLS 后为 $CLIENT_COMMENT|AnyTLS
 5. 配置 Clash / Mihomo 订阅：启用订阅服务和独立信息配置，写入备注模板
    {{COMMENT}}|{{INBOUND}}|📅到期:{{EXPIRE_DATE}}|📊已用:{{TRAFFIC_USED}}|📦总量:{{TRAFFIC_TOTAL}}
 6. 更新 Xray 模板：出站与路由（AI 分流：$([ "$ENABLE_AI_ROUTE" = "y" ] && printf '六六云 SS %s:%s' "$SS_ISP_ADDR" "$SS_ISP_PORT" || printf '未启用')）
@@ -184,7 +186,7 @@ write_result() {
         else
             printf '面板账号：沿用现有账号\n'
         fi
-        printf '\n客户端：%s，订阅 ID：%s\n\n分享链接：\n' "$CLIENT_EMAIL" "$SUB_ID"
+        printf '\n客户端：%s，订阅 ID：%s\n客户端备注：%s\n\n分享链接：\n' "$CLIENT_EMAIL" "$SUB_ID" "$CLIENT_COMMENT"
         fetch_links
         printf '\n云厂商安全组需放行：TCP %s %s %s %s %s%s；UDP %s %s\n' \
             "$PANEL_PORT" "$SUB_PORT" "$REALITY_PORT" "$XHTTP_PORT" "$CDN_PORT" \

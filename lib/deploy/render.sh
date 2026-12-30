@@ -8,16 +8,15 @@ INBOUND_TEMPLATES=(hy2 reality-vision reality-xhttp cdn-ws)
 
 render_inbound() {
     local name="$1" client sniffing
-    client="$(jq -cn --arg email "$CLIENT_EMAIL" --arg sub "$SUB_ID" '{
+    client="$(jq -cn --arg email "$CLIENT_EMAIL" --arg sub "$SUB_ID" --arg comment "$CLIENT_COMMENT" '{
         email: $email, enable: true, subId: $sub,
-        limitIp: 0, totalGB: 0, expiryTime: 0, tgId: 0, comment: "", reset: 0
+        limitIp: 0, totalGB: 0, expiryTime: 0, tgId: 0, comment: $comment, reset: 0
     }')"
     sniffing='{"enabled":true,"destOverride":["http","tls","quic"],"metadataOnly":false,"routeOnly":true,"ipsExcluded":[],"domainsExcluded":[]}'
 
     jq -n \
         --argjson client "$client" \
         --argjson sniffing "$sniffing" \
-        --arg node "$NODE_NAME" \
         --arg uuid "$CLIENT_UUID" \
         --arg hy2_port "$HY2_PORT" \
         --arg hy2_domain "$HY2_DOMAIN" \
