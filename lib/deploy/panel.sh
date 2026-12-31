@@ -6,6 +6,8 @@ XUI_INSTALL_URL="https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install
 API_TOKEN_NAME="vps-toolkit"
 
 PANEL_INSTALLED=0
+# 只标记本次新装。PANEL_INSTALLED_BY_US 会写入 state.env，重跑时仍可能为 1。
+PANEL_INSTALLED_THIS_RUN=false
 API_BASE=""
 API_TOKEN=""
 API_HEADER_FILE=""
@@ -60,6 +62,7 @@ install_panel() {
     panel_installed || die "安装后未找到 $XUI_BIN。"
     PANEL_INSTALLED=1
     PANEL_INSTALLED_BY_US=1
+    PANEL_INSTALLED_THIS_RUN=true
 }
 
 # 把 hy2 证书设为面板证书
@@ -131,10 +134,11 @@ configure_subscription() {
     local current settings file cert key clash_path
 
     current="$(api POST /panel/api/setting/all)"
-    settings="$(jq -c --argjson port "$SUB_PORT" '
+    settings="$(jq -c --argjson port "$SUB_PORT" --argjson fresh "$PANEL_INSTALLED_THIS_RUN" '
         .obj | if type == "string" then fromjson else . end
         | .subEnable = true
         | .subClashEnable = true
+        | if $fresh then .subClashAutoDetect = false | .subJsonAutoDetect = false else . end
         | .subPort = $port
         | .subInfoNodeEnable = true
         | .remarkTemplate = "{{COMMENT}}|{{INBOUND}}|📅到期:{{EXPIRE_DATE}}|📊已用:{{TRAFFIC_USED}}|📦总量:{{TRAFFIC_TOTAL}}"
@@ -171,11 +175,16 @@ configure_subscription() {
     sleep 4
     wait_panel_ready
     current="$(api POST /panel/api/setting/all)"
-    jq -e --arg template '{{COMMENT}}|{{INBOUND}}|📅到期:{{EXPIRE_DATE}}|📊已用:{{TRAFFIC_USED}}|📦总量:{{TRAFFIC_TOTAL}}' '
+    jq -e --argjson fresh "$PANEL_INSTALLED_THIS_RUN" \
+        --arg template '{{COMMENT}}|{{INBOUND}}|📅到期:{{EXPIRE_DATE}}|📊已用:{{TRAFFIC_USED}}|📦总量:{{TRAFFIC_TOTAL}}' '
         (.obj | if type == "string" then fromjson else . end)
         | (.subEnable == true and .subClashEnable == true and .subInfoNodeEnable == true and .remarkTemplate == $template)
+          and (($fresh | not) or (.subClashAutoDetect == false and .subJsonAutoDetect == false))
     ' <<<"$current" >/dev/null || die "3x-ui 订阅设置回读校验失败，请检查面板版本和 API 日志。"
     info "已启用 Clash / Mihomo 订阅（端口 $SUB_PORT，路径 $SUB_CLASH_PATH）。"
+    if [ "$PANEL_INSTALLED_THIS_RUN" = true ]; then
+        info "已关闭通用订阅的 Clash 和 JSON 客户端自动识别。"
+    fi
     info "已启用独立信息配置 / 提示节点，并设置订阅备注模板。"
 }
 

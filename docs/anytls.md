@@ -29,7 +29,7 @@ AnyTLS 的订阅节点、单独分享链接和 Mihomo 配置都使用对应 WS �
 
 1. 用 `url` 获取该客户端的 **3x-ui 通用 Base64 订阅**。已用该地址的用户刷新即可。使用面板专用 Clash/Mihomo YAML 地址的用户，在 Sub-Store 里把远程源替换一次。保留原 Sub-Store 输出地址。
 2. 在 Sub-Store 预览中核对 Hysteria2、Reality Vision、Reality XHTTP、WS TLS、AnyTLS。面板可能另加一条本地 SOCKS 信息占位项。若之前单独添加过 AnyTLS，移除重复的本地条目。
-3. 若节点缺失，先运行 `check`。面板的 Clash/JSON 自动识别可能改变通用地址的响应类型。试点机两项自动识别均关闭，3x-ui 3.12.0 和 3.13.0 已实测返回五个节点。专用 Clash 路径会过滤 AnyTLS。
+3. 若节点缺失，先运行 `check`。新装 3x-ui 时，`vt deploy` 默认关闭 Clash 和 JSON 客户端自动识别。已有面板保留原设置。如果同一条通用链接在不同客户端返回的节点不一致，请检查面板的这两个开关，关闭后刷新 Sub-Store 远程缓存。专用 Clash 路径仍会过滤 AnyTLS。
 
 `vt-anytls-sub.service` 用 systemd 动态用户运行，只在 127.0.0.1 上提供带随机路径的单节点订阅。无需开放端口。工具箱通过 WS UUID 和部署记录中的 `SUB_ID` 核对唯一的启用客户端，在 SQLite 的 `client_external_links` 表内按事务维护一条记录。重复关联不会新增副本。工具箱会从本机校验 HTTPS 通用订阅，检查原有节点及当前 AnyTLS。若面板在多个合法 Reality 短 ID 间轮换，按对应入站的短 ID 列表核对。校验失败时尝试撤销本次关联变更。
 

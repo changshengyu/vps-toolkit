@@ -71,6 +71,7 @@ class DeployEditorTests(unittest.TestCase):
         self.assertIn('厂商-地区-其他信息', result.stderr)
         self.assertFalse(self.state.exists())
         preview = self.root / 'preview'
+        self.assertIn('关闭通用订阅的 Clash 和 JSON 客户端自动识别', result.stdout)
         self.assertIn('云悠-JP-共享|AnyTLS', (preview / 'plan.txt').read_text())
         identities = set()
         for directory in ('readable', 'payload'):
@@ -163,6 +164,58 @@ main --dry-run --edit --out "$OUT_DIR_TEST"
         self.assertIn('由 3x-ui 管理', result.stdout)
         self.assertIn('该值来自现有', result.stderr)
         self.assertIn('12247', result.stdout)
+        self.assertIn('保留现有面板的 Clash 和 JSON 客户端自动识别设置', result.stdout)
+
+    def subscription(self, mode, readback='.', check=True):
+        self.env.update(TEST_MODE=mode, TEST_READBACK=readback)
+        return self.shell('''
+SUB_PORT=2096 PANEL_PORT=17777 PANEL_USER=test PANEL_PASS=dummy PANEL_PATH=test
+run_remote_script() { cp /bin/true "$XUI_BIN"; }
+sleep() { :; }
+wait_panel_ready() { :; }
+api() {
+    case "$2" in
+        /panel/api/setting/all)
+            if [ -e "$DEPLOY_HOME/saved" ]; then
+                jq -c "$TEST_READBACK | {obj: .}" "$DEPLOY_HOME/saved"
+            else
+                jq -cn '{obj: ({subClashAutoDetect:true, subJsonAutoDetect:true,
+                    subClashPath:"/custom/", subJsonEnable:true} | tojson)}'
+            fi ;;
+        /panel/api/setting/update) cp "${6#@}" "$DEPLOY_HOME/saved" ;;
+        /panel/api/setting/restartPanel) touch "$DEPLOY_HOME/restarted" ;;
+        *) exit 2 ;;
+    esac
+}
+case "$TEST_MODE" in
+    fresh) install_panel ;;
+    rerun) PANEL_INSTALLED=1; PANEL_INSTALLED_BY_US=1; install_panel ;;
+    config) PANEL_INSTALLED=1; CONFIG_ONLY=1 ;;
+esac
+configure_subscription
+''', check=check)
+
+    def test_auto_detection_defaults_only_on_new_panel(self):
+        for mode in ('fresh', 'rerun', 'config'):
+            with self.subTest(mode=mode):
+                self.subscription(mode)
+                saved = self.home / 'saved'
+                settings = json.loads(saved.read_text())
+                self.assertIs(settings['subClashAutoDetect'], mode != 'fresh')
+                self.assertIs(settings['subJsonAutoDetect'], mode != 'fresh')
+                self.assertIs(settings['subClashEnable'], True)
+                self.assertIs(settings['subJsonEnable'], True)
+                self.assertEqual(settings['subClashPath'], '/custom/')
+                saved.unlink()
+                (self.home / 'restarted').unlink()
+
+    def test_new_panel_rejects_ignored_or_missing_auto_detection_settings(self):
+        for change in ('.subClashAutoDetect = true', 'del(.subJsonAutoDetect)'):
+            with self.subTest(change=change):
+                result = self.subscription('fresh', change, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('订阅设置回读校验失败', result.stderr)
+                (self.home / 'saved').unlink()
 
     def test_ai_enable_after_collection_fills_defaults_and_checks_missing_secrets(self):
         self.values['ENABLE_AI_ROUTE'] = 'n'

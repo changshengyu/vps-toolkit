@@ -32,6 +32,8 @@
 
 4 个入站共用一个客户端和订阅 ID。新部署时按提示输入一次客户端备注，例如 `云悠-JP-共享`。入站备注固定为 `hy2`、`reality`、`xhttp`、`cdn-ws`。另行安装并关联 AnyTLS 后，它会跟随客户端备注命名，例如 `云悠-JP-共享|AnyTLS`。
 
+新装 3x-ui 默认关闭通用订阅的 Clash 和 JSON 客户端自动识别，已有面板保留原设置。Sub-Store 请使用 `vt anytls url` 提供的通用链接，以便获取 AnyTLS。
+
 分流规则：AI 网站走 ISP 出站，屏蔽回国流量（`geoip:cn`）、内网地址和 BT。geoip、geosite 每天北京时间 04:00 自动更新。
 
 ## 快速开始

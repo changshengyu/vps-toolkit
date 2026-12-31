@@ -180,6 +180,10 @@ chmod 600 /root/.vps-toolkit/deploy.env
 | `CLIENT_COMMENT` | 完整部署必填 | 客户端备注，格式为 `厂商-地区-其他信息` |
 | `GEODATA_CRON` | | `0 20 * * *`（UTC 20:00，即北京时间 04:00）；`off` 关闭 geodata 自动更新 |
 
+新装 3x-ui 时，脚本默认关闭 Clash 和 JSON 客户端自动识别（`subClashAutoDetect` 和 `subJsonAutoDetect`），并在面板重启后回读确认。这样同一条通用订阅链接可以向不同客户端提供相同的节点列表，避免自动切换格式时漏掉外部关联的 AnyTLS。重跑部署和 `--config-only` 会保留已有面板的这两个开关。
+
+Clash / Mihomo 专用订阅地址仍可用。需要在 Sub-Store 中获取 AnyTLS 时，请使用 `vt anytls url` 显示的通用订阅地址。该地址含有订阅凭据，请妥善保管。
+
 部署完成后，脚本通过 `POST /panel/api/setting/all` 读取现有设置，只修改订阅相关字段，再通过 `POST /panel/api/setting/update` 保存。Clash / Mihomo 输出路径沿用已有 `subClashPath`，新面板没有设置时使用 `/mihomo`。备注模板为：
 
 ```text

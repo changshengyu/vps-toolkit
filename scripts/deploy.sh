@@ -113,12 +113,14 @@ parse_args() {
 }
 
 print_plan() {
-    local hy2_cert="HTTP 验证（临时使用 TCP 80）" panel_line
+    local hy2_cert="HTTP 验证（临时使用 TCP 80）" panel_line detect_action
     [ "$HY2_CERT_MODE" = "dns" ] && hy2_cert="DNS 验证（CF Token）"
     if [ "$PANEL_INSTALLED" = "1" ]; then
         panel_line="已安装，沿用现有面板（端口 $PANEL_PORT）"
+        detect_action="保留现有面板的 Clash 和 JSON 客户端自动识别设置"
     else
         panel_line="安装最新版：端口 $PANEL_PORT，访问路径 /$PANEL_PATH"
+        detect_action="关闭通用订阅的 Clash 和 JSON 客户端自动识别"
     fi
 
     # HTTP 验证模式下，证书续期也要用 TCP 80，需要一直放行
@@ -139,6 +141,7 @@ print_plan() {
    入站备注为 hy2、reality、xhttp、cdn-ws，客户端备注为 $CLIENT_COMMENT
    订阅名称示例 $CLIENT_COMMENT|reality，另行安装 AnyTLS 后为 $CLIENT_COMMENT|AnyTLS
 5. 配置 Clash / Mihomo 订阅：启用订阅服务和独立信息配置，写入备注模板
+   $detect_action
    {{COMMENT}}|{{INBOUND}}|📅到期:{{EXPIRE_DATE}}|📊已用:{{TRAFFIC_USED}}|📦总量:{{TRAFFIC_TOTAL}}
 6. 更新 Xray 模板：出站与路由（AI 分流：$([ "$ENABLE_AI_ROUTE" = "y" ] && printf '六六云 SS %s:%s' "$SS_ISP_ADDR" "$SS_ISP_PORT" || printf '未启用')）
    geodata 自动更新：$([ "$GEODATA_CRON" = "off" ] || [ -z "$GEODATA_CRON" ] && printf '关闭' || printf 'cron "%s"（UTC）' "$GEODATA_CRON")
